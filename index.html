@@ -1,83 +1,171 @@
 <!DOCTYPE html>
 <html lang="pt-BR">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>IPTV Xtream Player</title>
-  <script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.15/dist/hls.min.js"></script>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Web IPTV Player</title>
+  <script src="https://cdn.jsdelivr.net/npm/hls.js@latest"></script>
   <style>
-    :root {
-      --bg: #0f0f13;
-      --bg2: #18181f;
-      --accent: #6c5ce7;
-      --text: #f1f1f5;
-      --text2: #a0a0b0;
-    }
-    * { margin: 0; padding: 0; box-sizing: border-box; }
-    body { font-family: sans-serif; background: var(--bg); color: var(--text); height: 100dvh; display: flex; }
-    
-    #login-screen {
-      position: fixed; inset: 0; background: var(--bg); display: flex;
-      align-items: center; justify-content: center; z-index: 1000; padding: 20px;
-    }
-    .login-card {
-      background: var(--bg2); padding: 30px; border-radius: 16px;
-      width: 100%; max-width: 400px;
-    }
-    .login-card h1 { text-align: center; margin-bottom: 20px; }
-    .form-group { margin-bottom: 15px; }
-    .form-group label { display: block; margin-bottom: 5px; color: var(--text2); }
-    .form-group input {
-      width: 100%; padding: 12px; background: #22222b; border: 1px solid #333;
-      border-radius: 8px; color: white; outline: none;
-    }
-    .btn-primary {
-      width: 100%; padding: 14px; background: var(--accent); border: none;
-      border-radius: 8px; color: white; font-weight: bold; cursor: pointer;
-    }
-
-    #sidebar { width: 300px; background: var(--bg2); display: flex; flex-direction: column; }
-    .sidebar-header { padding: 15px; font-weight: bold; border-bottom: 1px solid #333; }
-    #channel-list { flex: 1; overflow-y: auto; padding: 10px; }
-    .channel-item {
-      width: 100%; padding: 10px; background: transparent; border: none;
-      color: var(--text); text-align: left; cursor: pointer; border-radius: 6px;
-    }
-    .channel-item:hover { background: #22222b; }
-    #main-content { flex: 1; background: black; display: flex; align-items: center; justify-content: center; }
-    video { width: 100%; height: 100%; object-fit: contain; }
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body { margin: 0; background: #0f172a; color: #f8fafc; display: flex; justify-content: center; align-items: center; min-height: 100vh; }
+    .card { background: #1e293b; padding: 24px; border-radius: 12px; width: 100%; max-width: 400px; box-shadow: 0 10px 25px rgba(0,0,0,0.5); }
+    h2 { margin-top: 0; text-align: center; color: #38bdf8; }
+    .field { margin-bottom: 14px; position: relative; }
+    label { display: block; font-size: 13px; margin-bottom: 5px; color: #94a3b8; }
+    input { width: 100%; padding: 12px; border-radius: 8px; border: 1px solid #334155; background: #0f172a; color: #fff; font-size: 15px; }
+    .toggle-pass { position: absolute; right: 12px; top: 34px; background: none; border: none; color: #38bdf8; cursor: pointer; font-size: 13px; padding: 0; }
+    button.primary { width: 100%; padding: 14px; border: none; border-radius: 8px; background: #22c55e; color: #052e16; font-weight: bold; font-size: 16px; cursor: pointer; margin-top: 8px; }
+    button.primary:active { opacity: 0.9; }
+    #status { text-align: center; margin-top: 12px; font-size: 14px; min-height: 20px; }
+    #player-screen { display: none; width: 100%; max-width: 1100px; padding: 16px; }
+    .layout { display: grid; grid-template-columns: 1fr 320px; gap: 16px; }
+    @media (max-width: 768px) { .layout { grid-template-columns: 1fr; } }
+    video { width: 100%; background: #000; border-radius: 8px; aspect-ratio: 16/9; }
+    .sidebar { background: #1e293b; border-radius: 8px; padding: 12px; max-height: 75vh; display: flex; flex-direction: column; }
+    #search { margin-bottom: 10px; }
+    ul { list-style: none; padding: 0; margin: 0; overflow-y: auto; flex: 1; }
+    li { padding: 10px; border-bottom: 1px solid #334155; cursor: pointer; font-size: 14px; }
+    li:hover, li.active { background: #334155; color: #38bdf8; }
   </style>
 </head>
 <body>
 
-  <div id="login-screen">
-    <div class="login-card">
-      <h1>Conectar IPTV</h1>
-      <div class="form-group">
-        <label>URL do Servidor (ex: http://servidor.com:80)</label>
-        <input type="text" id="server-url" placeholder="http://brdiamond.site:80">
+  <div id="login-screen" class="card">
+    <h2>Acesso IPTV</h2>
+    <div class="field">
+      <label>URL do Servidor</label>
+      <input type="text" id="serverUrl" value="http://brdiamond.site:80" placeholder="http://servidor:80">
+    </div>
+    <div class="field">
+      <label>Usuário</label>
+      <input type="text" id="username" placeholder="Seu usuário">
+    </div>
+    <div class="field">
+      <label>Senha</label>
+      <input type="password" id="password" placeholder="Sua senha">
+      <button type="button" class="toggle-pass" onclick="togglePassword()">Mostrar</button>
+    </div>
+    <button type="button" class="primary" onclick="connectAndLoad()">Conectar</button>
+    <div id="status"></div>
+  </div>
+
+  <div id="player-screen">
+    <div class="layout">
+      <div>
+        <video id="videoPlayer" controls playsinline></video>
+        <h3 id="current-channel">Selecione um canal</h3>
       </div>
-      <div class="form-group">
-        <label>Usuário</label>
-        <input type="text" id="username" placeholder="Seu usuário">
+      <div class="sidebar">
+        <input type="text" id="search" placeholder="Buscar canal..." oninput="filterChannels()">
+        <ul id="channel-list"></ul>
       </div>
-      <div class="form-group">
-        <label>Senha</label>
-        <input type="password" id="password" placeholder="Sua senha">
-      </div>
-      <button type="button" id="connect-btn" class="btn-primary">Acessar</button>
-      <p id="error-msg" style="color: #ff4757; text-align: center; margin-top: 15px;"></p>
     </div>
   </div>
 
-  <aside id="sidebar-url" class="sidebar-header">Canais</div>
-    <div id="channel-list"></div>
-  </aside>
+  <script>
+    let allChannels = [];
 
-  <main id="main-content">
-    <video id="video-player" controls playsinline></video>
-  </main>
+    function togglePassword() {
+      const pass = document.getElementById('password');
+      const btn = document.querySelector('.toggle-pass');
+      if (pass.type === 'password') {
+        pass.type = 'text';
+        btn.textContent = 'Ocultar';
+      } else {
+        pass.type = 'password';
+        btn.textContent = 'Mostrar';
+      }
+    }
 
-  <script src="script.js"></script>
+    async function connectAndLoad() {
+      const serverUrl = document.getElementById('serverUrl').value.trim().replace(/\/$/, '');
+      const username = document.getElementById('username').value.trim();
+      const password = document.getElementById('password').value.trim();
+      const status = document.getElementById('status');
+
+      if (!serverUrl || !username || !password) {
+        status.style.color = '#ef4444';
+        status.textContent = 'Preencha todos os campos.';
+        return;
+      }
+
+      status.style.color = '#38bdf8';
+      status.textContent = 'Conectando e carregando lista...';
+
+      const m3uUrl = `${serverUrl}/get.php?username=${encodeURIComponent(username)}&password=${encodeURIComponent(password)}&type=m3u_plus&output=m3u8`;
+      const proxiedUrl = `https://api.allorigins.win/raw?url=${encodeURIComponent(m3uUrl)}`;
+
+      try {
+        const response = await fetch(proxiedUrl);
+        if (!response.ok) throw new Error('Falha na resposta');
+
+        const m3uContent = await response.text();
+        if (!m3uContent.includes('#EXTM3U')) {
+          throw new Error('Usuário/senha incorretos ou bloqueio no servidor.');
+        }
+
+        parseM3U(m3uContent);
+        document.getElementById('login-screen').style.display = 'none';
+        document.getElementById('player-screen').style.display = 'block';
+      } catch (err) {
+        status.style.color = '#ef4444';
+        status.textContent = 'Erro ao conectar. Verifique os dados.';
+      }
+    }
+
+    function parseM3U(m3u) {
+      const lines = m3u.split('\n');
+      allChannels = [];
+
+      for (let i = 0; i < lines.length; i++) {
+        const line = lines[i].trim();
+        if (line.startsWith('#EXTINF')) {
+          const match = line.match(/,(.*)$/);
+          const name = match ? match[1].trim() : `Canal ${i}`;
+          const url = lines[i + 1] ? lines[i + 1].trim() : '';
+          if (url && !url.startsWith('#')) {
+            allChannels.push({ name, url });
+            i++;
+          }
+        }
+      }
+      renderChannels(allChannels);
+    }
+
+    function renderChannels(list) {
+      const ul = document.getElementById('channel-list');
+      ul.innerHTML = '';
+      list.slice(0, 500).forEach(ch => {
+        const li = document.createElement('li');
+        li.textContent = ch.name;
+        li.onclick = () => playStream(ch.name, ch.url, li);
+        ul.appendChild(li);
+      });
+    }
+
+    function filterChannels() {
+      const term = document.getElementById('search').value.toLowerCase();
+      const filtered = allChannels.filter(c => c.name.toLowerCase().includes(term));
+      renderChannels(filtered);
+    }
+
+    function playStream(name, url, element) {
+      document.querySelectorAll('#channel-list li').forEach(el => el.classList.remove('active'));
+      element.classList.add('active');
+      document.getElementById('current-channel').textContent = name;
+
+      const video = document.getElementById('videoPlayer');
+      if (Hls.isSupported()) {
+        if (window.hls) window.hls.destroy();
+        window.hls = new Hls();
+        window.hls.loadSource(url);
+        window.hls.attachMedia(video);
+        window.hls.on(Hls.Events.MANIFEST_PARSED, () => video.play());
+      } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
+        video.src = url;
+        video.play();
+      }
+    }
+  </script>
 </body>
 </html>
