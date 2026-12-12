@@ -11,11 +11,11 @@ document.addEventListener("DOMContentLoaded", () => {
     loadPlaylist(playlistUrl);
   });
 
-  // Carregar e processar a lista M3U com Proxy CORS
+  // Carregar e processar a lista M3U com Proxy AllOrigins
   async function loadPlaylist(url) {
     try {
-      // Adiciona o proxy na frente da URL para evitar bloqueio CORS
-      const proxiedUrl = "https://corsproxy.io/?" + encodeURIComponent(url);
+      // Proxy robusto para contornar bloqueios CORS
+      const proxiedUrl = "https://api.allorigins.win/raw?url=" + encodeURIComponent(url);
       const response = await fetch(proxiedUrl);
       
       if (!response.ok) throw new Error("Não foi possível acessar a lista.");
