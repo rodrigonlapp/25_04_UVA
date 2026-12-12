@@ -1,7 +1,9 @@
 document.addEventListener('DOMContentLoaded', () => {
-    const loginForm = document.getElementById('login-form');
-    const loadButton = loginForm.querySelector('.btn-primary');
-    const video = document.getElementById('video') || document.getElementById('video-player');
+    const loadButton = document.getElementById('load-button');
+    const playlistInput = document.getElementById('playlist-url');
+    const video = document.getElementById('video-player');
+    const errorMsg = document.getElementById('error-msg');
+    const loginScreen = document.getElementById('login-screen');
 
     if (Hls.isSupported() && video) {
         const hls = new Hls({
@@ -9,11 +11,11 @@ document.addEventListener('DOMContentLoaded', () => {
             lowLatencyMode: true
         });
 
-        loginForm.addEventListener('submit', (e) => {
-            e.preventDefault(); // Impede o recarregamento da página
-            
-            const targetUrl = document.getElementById('playlist-url').value.trim();
+        loadButton.addEventListener('click', () => {
+            const targetUrl = playlistInput.value.trim();
             if (!targetUrl) return;
+
+            errorMsg.textContent = 'Carregando...';
 
             // Envolve a URL com proxy Allorigins para contornar CORS
             const proxyUrl = `https://api.allorigins.win/raw?url=${encodeURIComponent(targetUrl)}`;
@@ -38,7 +40,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     if (!streamUrl) throw new Error('Nenhum stream encontrado na playlist');
 
                     // Esconde a tela de login ao carregar
-                    document.getElementById('login-screen').style.display = 'none';
+                    loginScreen.style.display = 'none';
 
                     hls.loadSource(streamUrl);
                     hls.attachMedia(video);
@@ -48,16 +50,15 @@ document.addEventListener('DOMContentLoaded', () => {
                 })
                 .catch(err => {
                     console.error('Erro ao processar IPTV:', err);
-                    const errorMsg = document.getElementById('error-msg');
-                    if (errorMsg) errorMsg.textContent = 'Erro ao carregar lista. Verifique o console.';
+                    errorMsg.textContent = 'Erro ao carregar lista. Verifique o console.';
                 });
         });
     } else if (video && video.canPlayType('application/vnd.apple.mpegurl')) {
-        loginForm.addEventListener('submit', (e) => {
-            e.preventDefault();
-            const targetUrl = document.getElementById('playlist-url').value.trim();
+        // Fallback nativo
+        loadButton.addEventListener('click', () => {
+            const targetUrl = playlistInput.value.trim();
             if (targetUrl) {
-                document.getElementById('login-screen').style.display = 'none';
+                loginScreen.style.display = 'none';
                 video.src = targetUrl;
                 video.addEventListener('loadedmetadata', () => video.play());
             }
