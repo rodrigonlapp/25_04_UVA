@@ -1,72 +1,57 @@
-document.addEventListener("DOMContentLoaded", () => {
-  const loginForm = document.getElementById("login-form");
-  const channelList = document.getElementById("channel-list");
-  const videoElement = document.getElementById("video-player");
-  const hls = new Hls();
+document.addEventListener('DOMContentLoaded', () => {
+    const playlistInput = document.getElementById('playlist-input');
+    const loadButton = document.getElementById('load-button');
+    const video = document.getElementById('video');
 
-  // Gerenciamento de Login
-  loginForm.addEventListener("submit", (e) => {
-    e.preventDefault();
-    const playlistUrl = document.getElementById("playlist-url").value;
-    loadPlaylist(playlistUrl);
-  });
+    if (Hls.isSupported() && video) {
+        const hls = new Hls({
+            enableWorker: true,
+            lowLatencyMode: true
+        });
 
-  // Carregar e processar a lista M3U com Proxy AllOrigins
-  async function loadPlaylist(url) {
-    try {
-      // Proxy robusto para contornar bloqueios CORS
-      const proxiedUrl = "https://api.allorigins.win/raw?url=" + encodeURIComponent(url);
-      const response = await fetch(proxiedUrl);
-      
-      if (!response.ok) throw new Error("Não foi possível acessar a lista.");
-      
-      const data = await response.text();
-      parseM3U(data);
-      document.getElementById("login-screen").style.display = "none";
-    } catch (error) {
-      document.getElementById("error-msg").textContent = error.message;
+        loadButton.addEventListener('click', () => {
+            const targetUrl = playlistInput.value.trim();
+            if (!targetUrl) return;
+
+            // Envolve a URL com proxy Allorigins para contornar CORS
+            const proxyUrl = `https://api.allorigins.win/raw?url=${encodeURIComponent(targetUrl)}`;
+
+            fetch(proxyUrl)
+                .then(response => {
+                    if (!response.ok) throw new Error('Falha ao buscar playlist');
+                    return response.text();
+                })
+                .then(m3uContent => {
+                    // Extrai a primeira URL válida de stream do M3U
+                    const lines = m3uContent.split('\n');
+                    let streamUrl = null;
+
+                    for (let i = 0; i < lines.length; i++) {
+                        const line = lines[i].trim();
+                        if (line && !line.startsWith('#')) {
+                            streamUrl = line;
+                            break;
+                        }
+                    }
+
+                    if (!streamUrl) throw new Error('Nenhum stream encontrado na playlist');
+
+                    hls.loadSource(streamUrl);
+                    hls.attachMedia(video);
+                    hls.on(Hls.Events.MANIFEST_PARSED, () => {
+                        video.play().catch(e => console.warn('Autoplay bloqueado:', e));
+                    });
+                })
+                .catch(err => {
+                    console.error('Erro ao processar IPTV:', err);
+                    alert('Não foi possível carregar o stream. Verifique o console.');
+                });
+        });
+    } else if (video && video.canPlayType('application/vnd.apple.mpegurl')) {
+        // Fallback nativo para Safari
+        loadButton.addEventListener('click', () => {
+            video.src = playlistInput.value;
+            video.addEventListener('loadedmetadata', () => video.play());
+        });
     }
-  }
-
-  // Parse simples do formato M3U
-  function parseM3U(data) {
-    const lines = data.split("\n");
-    channelList.innerHTML = "";
-
-    for (let i = 0; i < lines.length; i++) {
-      if (lines[i].startsWith("#EXTINF")) {
-        const title = lines[i].split(",")[1]?.trim() || "Canal sem nome";
-        const streamUrl = lines[i + 1]?.trim();
-
-        if (streamUrl && streamUrl.startsWith("http")) {
-          createChannelButton(title, streamUrl);
-        }
-      }
-    }
-  }
-
-  // Criar elemento visual do canal
-  function createChannelButton(title, url) {
-    const button = document.createElement("button");
-    button.className = "channel-item";
-    button.textContent = title;
-    button.addEventListener("click", () => playChannel(url));
-    channelList.appendChild(button);
-  }
-
-  // Reproduzir o canal selecionado
-  function playChannel(url) {
-    if (Hls.isSupported()) {
-      hls.loadSource(url);
-      hls.attachMedia(videoElement);
-      hls.on(Hls.Events.MANIFEST_PARSED, () => {
-        videoElement.play();
-      });
-    } else if (videoElement.canPlayType("application/vnd.apple.mpegurl")) {
-      videoElement.src = url;
-      videoElement.addEventListener("loadedmetadata", () => {
-        videoElement.play();
-      });
-    }
-  }
 });
