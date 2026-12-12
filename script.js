@@ -10,7 +10,6 @@ async function connectAndLoad() {
   const username = document.getElementById('username').value.trim();
   const password = document.getElementById('password').value.trim();
 
-  // Monta a URL da lista M3U no padrão Xtream
   const m3uUrl = `${serverUrl}/get.php?username=${encodeURIComponent(username)}&password=${encodeURIComponent(password)}&type=m3u_plus&output=ts`;
   const proxiedUrl = `https://api.allorigins.win/raw?url=${encodeURIComponent(m3uUrl)}`;
 
@@ -50,7 +49,7 @@ function parseM3UAndPopulate(m3u) {
         
         li.addEventListener('click', () => startPlayback(streamUrl));
         channelList.appendChild(li);
-        i++; // Pula a linha do stream no loop
+        i++;
       }
     }
   }
@@ -60,14 +59,4 @@ function startPlayback(url) {
   const video = document.getElementById('videoPlayer');
 
   if (Hls.isSupported()) {
-    const hls = new Hls({ enableWorker: true, lowLatencyMode: true });
-    hls.loadSource(url);
-    hls.attachMedia(video);
-    hls.on(Hls.Events.MANIFEST_PARSED, () => {
-      video.play().catch(e => console.warn('Play pausado:', e));
-    });
-  } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
-    video.src = url;
-    video.addEventListener('loadedmetadata', () => video.play());
-  }
-}
+    const hls = new
