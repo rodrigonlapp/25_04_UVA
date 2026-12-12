@@ -176,13 +176,16 @@
     <div class="login-card">
       <h1>IPTV Player</h1>
       <p class="subtitle">Insira o link da sua lista M3U</p>
-      <form id="login-form">
+      
+      <!-- Usando div simples em vez de form para não dar reload -->
+      <div id="login-container">
         <div class="form-group">
           <label for="playlist-url">URL da Lista M3U</label>
-          <input type="url" id="playlist-url" placeholder="https://exemplo.com/lista.m3u" required>
+          <input type="url" id="playlist-url" placeholder="https://exemplo.com/lista.m3u">
         </div>
-        <button type="submit" class="btn-primary">Carregar Canais</button>
-      </form>
+        <button type="button" id="load-button" class="btn-primary">Carregar Canais</button>
+      </div>
+
       <div class="error-msg" id="error-msg"></div>
     </div>
   </div>
