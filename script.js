@@ -11,16 +11,20 @@ document.addEventListener("DOMContentLoaded", () => {
     loadPlaylist(playlistUrl);
   });
 
-  // Carregar e processar a lista M3U
+  // Carregar e processar a lista M3U com Proxy CORS
   async function loadPlaylist(url) {
     try {
-      const response = await fetch(url);
+      // Adiciona o proxy na frente da URL para evitar bloqueio CORS
+      const proxiedUrl = "https://corsproxy.io/?" + encodeURIComponent(url);
+      const response = await fetch(proxiedUrl);
+      
       if (!response.ok) throw new Error("Não foi possível acessar a lista.");
+      
       const data = await response.text();
       parseM3U(data);
       document.getElementById("login-screen").style.display = "none";
     } catch (error) {
-      document.querySelector(".error-msg").textContent = error.message;
+      document.getElementById("error-msg").textContent = error.message;
     }
   }
 
