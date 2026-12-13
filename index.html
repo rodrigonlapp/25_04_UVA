@@ -80,4 +80,159 @@
     function togglePassword() {
       const pass = document.getElementById('password');
       const btn = document.querySelector('.toggle-pass');
-      
+      pass.type = pass.type === 'password' ? 'text' : 'password';
+      btn.textContent = pass.type === 'password' ? 'Mostrar' : 'Ocultar';
+    }
+
+    function normalizeProxyBase(raw) {
+      let clean = raw.trim().replace(/\/$/, '');
+      if (clean.endsWith('?url=')) clean = clean.slice(0, -5);
+      return clean;
+    }
+
+    function wrapUrl(targetUrl, proxyBase) {
+      if (!proxyBase) return targetUrl;
+      return `${proxyBase}/?url=${encodeURIComponent(targetUrl)}`;
+    }
+
+    async function fetchApi(targetUrl, proxyBase) {
+      const finalUrl = wrapUrl(targetUrl, proxyBase);
+      const res = await fetch(finalUrl);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      return await res.json();
+    }
+
+    async function connectAndLoad() {
+      let serverUrl = document.getElementById('serverUrl').value.trim().replace(/\/$/, '');
+      if (serverUrl && !serverUrl.startsWith('http')) serverUrl = 'http://' + serverUrl;
+
+      const username = document.getElementById('username').value.trim();
+      const password = document.getElementById('password').value.trim();
+      const proxyBase = normalizeProxyBase(document.getElementById('customProxy').value);
+      const status = document.getElementById('status');
+
+      if (!serverUrl || !username || !password) {
+        status.style.color = '#ef4444';
+        status.textContent = 'Preencha servidor, usuário e senha.';
+        return;
+      }
+
+      if (proxyBase) {
+        localStorage.setItem('iptv_worker_url', proxyBase);
+      }
+
+      status.style.color = '#38bdf8';
+      status.textContent = 'Autenticando no servidor...';
+
+      const authUrl = `${serverUrl}/player_api.php?username=${encodeURIComponent(username)}&password=${encodeURIComponent(password)}`;
+
+      try {
+        const data = await fetchApi(authUrl, proxyBase);
+
+        if (!data.user_info || data.user_info.auth !== 1) {
+          throw new Error('Usuário ou senha recusados pelo painel.');
+        }
+
+        if (data.user_info.status && data.user_info.status !== 'Active') {
+          throw new Error(`Conta com status: ${data.user_info.status}`);
+        }
+
+        serverConfig = { url: serverUrl, user: username, pass: password, proxyBase };
+        status.textContent = 'Carregando categorias...';
+
+        const catUrl = `${serverUrl}/player_api.php?username=${encodeURIComponent(username)}&password=${encodeURIComponent(password)}&action=get_live_categories`;
+        const categories = await fetchApi(catUrl, proxyBase);
+
+        const select = document.getElementById('category-select');
+        select.innerHTML = '';
+        categories.forEach(cat => {
+          const opt = document.createElement('option');
+          opt.value = cat.category_id;
+          opt.textContent = cat.category_name;
+          select.appendChild(opt);
+        });
+
+        document.getElementById('login-screen').style.display = 'none';
+        document.getElementById('player-screen').style.display = 'block';
+
+        if (categories.length > 0) {
+          await loadCategoryStreams(categories[0].category_id);
+        }
+      } catch (err) {
+        status.style.color = '#ef4444';
+        status.textContent = `Falha: ${err.message}`;
+      }
+    }
+
+    async function loadCategoryStreams(categoryId) {
+      const ul = document.getElementById('channel-list');
+      ul.innerHTML = '<li style="color:#94a3b8">Carregando canais...</li>';
+      document.getElementById('search').value = '';
+
+      const { url, user, pass, proxyBase } = serverConfig;
+      const streamsUrl = `${url}/player_api.php?username=${encodeURIComponent(user)}&password=${encodeURIComponent(pass)}&action=get_live_streams&category_id=${encodeURIComponent(categoryId)}`;
+
+      try {
+        const streams = await fetchApi(streamsUrl, proxyBase);
+        allChannels = streams.map(s => ({
+          name: s.name,
+          url: `${url}/live/${user}/${pass}/${s.stream_id}.m3u8`
+        }));
+        renderChannels(allChannels);
+      } catch (err) {
+        ul.innerHTML = `<li style="color:#ef4444">Erro ao carregar canais: ${err.message}</li>`;
+      }
+    }
+
+    function renderChannels(list) {
+      const ul = document.getElementById('channel-list');
+      ul.innerHTML = '';
+      list.forEach(ch => {
+        const li = document.createElement('li');
+        li.textContent = ch.name;
+        li.onclick = () => playStream(ch.name, ch.url, li);
+        ul.appendChild(li);
+      });
+    }
+
+    function filterChannels() {
+      const term = document.getElementById('search').value.toLowerCase();
+      const filtered = allChannels.filter(c => c.name.toLowerCase().includes(term));
+      renderChannels(filtered);
+    }
+
+    function playStream(name, streamUrl, element) {
+      document.querySelectorAll('#channel-list li').forEach(el => el.classList.remove('active'));
+      element.classList.add('active');
+      document.getElementById('current-channel').textContent = name;
+
+      const video = document.getElementById('videoPlayer');
+      const { proxyBase } = serverConfig;
+
+      if (Hls.isSupported()) {
+        if (window.hls) window.hls.destroy();
+
+        const hls = new Hls({
+          enableWorker: true,
+          lowLatencyMode: true,
+          xhrSetup: function (xhr, url) {
+            if (proxyBase && !url.startsWith(proxyBase)) {
+              xhr.open('GET', wrapUrl(url, proxyBase), true);
+            }
+          }
+        });
+
+        window.hls = hls;
+        hls.loadSource(streamUrl);
+        hls.attachMedia(video);
+        hls.on(Hls.Events.MANIFEST_PARSED, () => {
+          video.play().catch(e => console.warn('Autoplay pausado:', e));
+        });
+      } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
+        video.src = wrapUrl(streamUrl, proxyBase);
+        video.play();
+      }
+    }
+  </script>
+</body>
+</html>
