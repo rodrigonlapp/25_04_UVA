@@ -63,22 +63,46 @@
   </div>
 
   <script>
+    let serverConfig = { url: '', user: '', pass: '' };
     let allChannels = [];
 
     function togglePassword() {
       const pass = document.getElementById('password');
       const btn = document.querySelector('.toggle-pass');
-      if (pass.type === 'password') {
-        pass.type = 'text';
-        btn.textContent = 'Ocultar';
-      } else {
-        pass.type = 'password';
-        btn.textContent = 'Mostrar';
+      pass.type = pass.type === 'password' ? 'text' : 'password';
+      btn.textContent = pass.type === 'password' ? 'Mostrar' : 'Ocultar';
+    }
+
+    async function fetchWithFallback(targetUrl) {
+      const proxies = [
+        (u) => `https://corsproxy.io/?${encodeURIComponent(u)}`,
+        (u) => `https://api.allorigins.win/raw?url=${encodeURIComponent(u)}`,
+        (u) => `https://api.codetabs.com/v1/proxy?quest=${encodeURIComponent(u)}`
+      ];
+
+      let lastError = '';
+      for (const makeProxy of proxies) {
+        try {
+          const res = await fetch(makeProxy(targetUrl));
+          if (res.ok) {
+            const text = await res.text();
+            if (text && text.trim().startsWith('{')) {
+              return JSON.parse(text);
+            }
+          }
+          lastError = `Status HTTP ${res.status}`;
+        } catch (e) {
+          lastError = e.message;
+        }
       }
+      throw new Error(lastError || 'Todos os proxies falharam');
     }
 
     async function connectAndLoad() {
-      const serverUrl = document.getElementById('serverUrl').value.trim().replace(/\/$/, '');
+      let serverUrl = document.getElementById('serverUrl').value.trim().replace(/\/$/, '');
+      if (serverUrl && !serverUrl.startsWith('http')) {
+        serverUrl = 'http://' + serverUrl;
+      }
       const username = document.getElementById('username').value.trim();
       const password = document.getElementById('password').value.trim();
       const status = document.getElementById('status');
@@ -90,46 +114,39 @@
       }
 
       status.style.color = '#38bdf8';
-      status.textContent = 'Conectando e carregando lista...';
+      status.textContent = 'Autenticando no servidor...';
 
-      const m3uUrl = `${serverUrl}/get.php?username=${encodeURIComponent(username)}&password=${encodeURIComponent(password)}&type=m3u_plus&output=m3u8`;
-      const proxiedUrl = `https://api.allorigins.win/raw?url=${encodeURIComponent(m3uUrl)}`;
+      const authUrl = `${serverUrl}/player_api.php?username=${encodeURIComponent(username)}&password=${encodeURIComponent(password)}`;
 
       try {
-        const response = await fetch(proxiedUrl);
-        if (!response.ok) throw new Error('Falha na resposta');
+        const data = await fetchWithFallback(authUrl);
 
-        const m3uContent = await response.text();
-        if (!m3uContent.includes('#EXTM3U')) {
-          throw new Error('Usuário/senha incorretos ou bloqueio no servidor.');
+        if (!data.user_info || data.user_info.auth !== 1) {
+          throw new Error('Usuário ou senha recusados pelo painel.');
         }
 
-        parseM3U(m3uContent);
+        if (data.user_info.status && data.user_info.status !== 'Active') {
+          throw new Error(`Conta com status: ${data.user_info.status}`);
+        }
+
+        serverConfig = { url: serverUrl, user: username, pass: password };
+        status.textContent = 'Carregando canais ao vivo...';
+
+        const streamsUrl = `${serverUrl}/player_api.php?username=${encodeURIComponent(username)}&password=${encodeURIComponent(password)}&action=get_live_streams`;
+        const streams = await fetchWithFallback(streamsUrl);
+
+        allChannels = streams.map(s => ({
+          name: s.name,
+          url: `${serverUrl}/live/${username}/${password}/${s.stream_id}.m3u8`
+        }));
+
+        renderChannels(allChannels);
         document.getElementById('login-screen').style.display = 'none';
         document.getElementById('player-screen').style.display = 'block';
       } catch (err) {
         status.style.color = '#ef4444';
-        status.textContent = 'Erro ao conectar. Verifique os dados.';
+        status.textContent = `Falha: ${err.message}`;
       }
-    }
-
-    function parseM3U(m3u) {
-      const lines = m3u.split('\n');
-      allChannels = [];
-
-      for (let i = 0; i < lines.length; i++) {
-        const line = lines[i].trim();
-        if (line.startsWith('#EXTINF')) {
-          const match = line.match(/,(.*)$/);
-          const name = match ? match[1].trim() : `Canal ${i}`;
-          const url = lines[i + 1] ? lines[i + 1].trim() : '';
-          if (url && !url.startsWith('#')) {
-            allChannels.push({ name, url });
-            i++;
-          }
-        }
-      }
-      renderChannels(allChannels);
     }
 
     function renderChannels(list) {
