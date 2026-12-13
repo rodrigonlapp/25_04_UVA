@@ -47,8 +47,8 @@
       <button type="button" class="toggle-pass" onclick="togglePassword()">Mostrar</button>
     </div>
     <div class="field">
-      <label>Proxy Próprio (Opcional - Cloudflare Worker)</label>
-      <input type="text" id="customProxy" placeholder="https://seu-worker.workers.dev/?url=">
+      <label>URL do seu Cloudflare Worker</label>
+      <input type="text" id="customProxy" value="https://twilight-haze-5db9.rodrigonlapp.workers.dev" placeholder="https://seu-worker.workers.dev">
     </div>
     <button type="button" class="primary" onclick="connectAndLoad()">Conectar</button>
     <div id="status"></div>
@@ -69,193 +69,15 @@
   </div>
 
   <script>
-    let serverConfig = { url: '', user: '', pass: '', customProxy: '' };
+    let serverConfig = { url: '', user: '', pass: '', proxyBase: '' };
     let allChannels = [];
 
-    const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+    window.addEventListener('DOMContentLoaded', () => {
+      const savedProxy = localStorage.getItem('iptv_worker_url');
+      if (savedProxy) document.getElementById('customProxy').value = savedProxy;
+    });
 
     function togglePassword() {
       const pass = document.getElementById('password');
       const btn = document.querySelector('.toggle-pass');
-      pass.type = pass.type === 'password' ? 'text' : 'password';
-      btn.textContent = pass.type === 'password' ? 'Mostrar' : 'Ocultar';
-    }
-
-    async function fetchWithFallback(targetUrl) {
-      const custom = document.getElementById('customProxy').value.trim();
-      const proxies = [];
-
-      if (custom) {
-        proxies.push((u) => `${custom}${encodeURIComponent(u)}`);
-      }
-
-      proxies.push(
-        (u) => `https://api.codetabs.com/v1/proxy?quest=${encodeURIComponent(u)}`,
-        (u) => `https://corsproxy.io/?${encodeURIComponent(u)}`,
-        (u) => `https://api.allorigins.win/get?url=${encodeURIComponent(u)}`,
-        (u) => `https://thingproxy.freeboard.io/fetch/${u}`
-      );
-
-      let lastError = '';
-      for (const makeProxy of proxies) {
-        try {
-          const proxyUrl = makeProxy(targetUrl);
-          const res = await fetch(proxyUrl);
-          if (res.ok) {
-            const text = await res.text();
-            // Trata o formato JSON envelopado do allorigins /get
-            if (proxyUrl.includes('allorigins.win/get')) {
-              const wrapped = JSON.parse(text);
-              if (wrapped && wrapped.contents) {
-                return JSON.parse(wrapped.contents);
-              }
-            }
-            const trimmed = text.trim();
-            if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
-              return JSON.parse(trimmed);
-            }
-          }
-          lastError = `Status HTTP ${res.status}`;
-        } catch (e) {
-          lastError = e.message;
-        }
-        await sleep(400);
-      }
-      throw new Error(lastError || 'Proxies indisponíveis');
-    }
-
-    async function connectAndLoad() {
-      let serverUrl = document.getElementById('serverUrl').value.trim().replace(/\/$/, '');
-      if (serverUrl && !serverUrl.startsWith('http')) {
-        serverUrl = 'http://' + serverUrl;
-      }
-      const username = document.getElementById('username').value.trim();
-      const password = document.getElementById('password').value.trim();
-      const customProxy = document.getElementById('customProxy').value.trim();
-      const status = document.getElementById('status');
-
-      if (!serverUrl || !username || !password) {
-        status.style.color = '#ef4444';
-        status.textContent = 'Preencha todos os campos.';
-        return;
-      }
-
-      status.style.color = '#38bdf8';
-      status.textContent = 'Autenticando no servidor...';
-
-      const authUrl = `${serverUrl}/player_api.php?username=${encodeURIComponent(username)}&password=${encodeURIComponent(password)}`;
-
-      try {
-        const data = await fetchWithFallback(authUrl);
-
-        if (!data.user_info || data.user_info.auth !== 1) {
-          throw new Error('Usuário ou senha recusados pelo painel.');
-        }
-
-        if (data.user_info.status && data.user_info.status !== 'Active') {
-          throw new Error(`Conta com status: ${data.user_info.status}`);
-        }
-
-        serverConfig = { url: serverUrl, user: username, pass: password, customProxy };
-        status.textContent = 'Carregando categorias...';
-
-        // Pequena pausa para evitar bloqueio de limite de requisição no proxy
-        await sleep(800);
-
-        const catUrl = `${serverUrl}/player_api.php?username=${encodeURIComponent(username)}&password=${encodeURIComponent(password)}&action=get_live_categories`;
-        const categories = await fetchWithFallback(catUrl);
-
-        const select = document.getElementById('category-select');
-        select.innerHTML = '';
-        categories.forEach(cat => {
-          const opt = document.createElement('option');
-          opt.value = cat.category_id;
-          opt.textContent = cat.category_name;
-          select.appendChild(opt);
-        });
-
-        document.getElementById('login-screen').style.display = 'none';
-        document.getElementById('player-screen').style.display = 'block';
-
-        if (categories.length > 0) {
-          await loadCategoryStreams(categories[0].category_id);
-        }
-      } catch (err) {
-        status.style.color = '#ef4444';
-        status.textContent = `Falha: ${err.message}`;
-      }
-    }
-
-    async function loadCategoryStreams(categoryId) {
-      const ul = document.getElementById('channel-list');
-      ul.innerHTML = '<li style="color:#94a3b8">Carregando canais da categoria...</li>';
-      document.getElementById('search').value = '';
-
-      const { url, user, pass } = serverConfig;
-      const streamsUrl = `${url}/player_api.php?username=${encodeURIComponent(user)}&password=${encodeURIComponent(pass)}&action=get_live_streams&category_id=${encodeURIComponent(categoryId)}`;
-
-      try {
-        const streams = await fetchWithFallback(streamsUrl);
-        allChannels = streams.map(s => ({
-          name: s.name,
-          url: `${url}/live/${user}/${pass}/${s.stream_id}.m3u8`
-        }));
-        renderChannels(allChannels);
-      } catch (err) {
-        ul.innerHTML = `<li style="color:#ef4444">Erro ao carregar categoria: ${err.message}</li>`;
-      }
-    }
-
-    function renderChannels(list) {
-      const ul = document.getElementById('channel-list');
-      ul.innerHTML = '';
-      list.forEach(ch => {
-        const li = document.createElement('li');
-        li.textContent = ch.name;
-        li.onclick = () => playStream(ch.name, ch.url, li);
-        ul.appendChild(li);
-      });
-    }
-
-    function filterChannels() {
-      const term = document.getElementById('search').value.toLowerCase();
-      const filtered = allChannels.filter(c => c.name.toLowerCase().includes(term));
-      renderChannels(filtered);
-    }
-
-    function playStream(name, streamUrl, element) {
-      document.querySelectorAll('#channel-list li').forEach(el => el.classList.remove('active'));
-      element.classList.add('active');
-      document.getElementById('current-channel').textContent = name;
-
-      const video = document.getElementById('videoPlayer');
-      const initialUrl = serverConfig.customProxy
-        ? `${serverConfig.customProxy}${encodeURIComponent(streamUrl)}`
-        : streamUrl;
-
-      const startHls = (urlToPlay, usedFallback = false) => {
-        if (Hls.isSupported()) {
-          if (window.hls) window.hls.destroy();
-          const hls = new Hls({ enableWorker: true, lowLatencyMode: true });
-          window.hls = hls;
-          hls.loadSource(urlToPlay);
-          hls.attachMedia(video);
-          hls.on(Hls.Events.MANIFEST_PARSED, () => {
-            video.play().catch(e => console.warn('Autoplay pausado:', e));
-          });
-          hls.on(Hls.Events.ERROR, (event, data) => {
-            if (data.fatal && !usedFallback) {
-              startHls(`https://corsproxy.io/?${encodeURIComponent(streamUrl)}`, true);
-            }
-          });
-        } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
-          video.src = urlToPlay;
-          video.play();
-        }
-      };
-
-      startHls(initialUrl, false);
-    }
-  </script>
-</body>
-</html>
+      
