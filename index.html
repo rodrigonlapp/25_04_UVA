@@ -46,6 +46,10 @@
       <input type="password" id="password" placeholder="Sua senha">
       <button type="button" class="toggle-pass" onclick="togglePassword()">Mostrar</button>
     </div>
+    <div class="field">
+      <label>Proxy Próprio (Opcional - Cloudflare Worker)</label>
+      <input type="text" id="customProxy" placeholder="https://seu-worker.workers.dev/?url=">
+    </div>
     <button type="button" class="primary" onclick="connectAndLoad()">Conectar</button>
     <div id="status"></div>
   </div>
@@ -65,8 +69,10 @@
   </div>
 
   <script>
-    let serverConfig = { url: '', user: '', pass: '' };
+    let serverConfig = { url: '', user: '', pass: '', customProxy: '' };
     let allChannels = [];
+
+    const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 
     function togglePassword() {
       const pass = document.getElementById('password');
@@ -76,18 +82,34 @@
     }
 
     async function fetchWithFallback(targetUrl) {
-      const proxies = [
-        (u) => `https://api.allorigins.win/raw?url=${encodeURIComponent(u)}`,
+      const custom = document.getElementById('customProxy').value.trim();
+      const proxies = [];
+
+      if (custom) {
+        proxies.push((u) => `${custom}${encodeURIComponent(u)}`);
+      }
+
+      proxies.push(
+        (u) => `https://api.codetabs.com/v1/proxy?quest=${encodeURIComponent(u)}`,
         (u) => `https://corsproxy.io/?${encodeURIComponent(u)}`,
-        (u) => `https://api.codetabs.com/v1/proxy?quest=${encodeURIComponent(u)}`
-      ];
+        (u) => `https://api.allorigins.win/get?url=${encodeURIComponent(u)}`,
+        (u) => `https://thingproxy.freeboard.io/fetch/${u}`
+      );
 
       let lastError = '';
       for (const makeProxy of proxies) {
         try {
-          const res = await fetch(makeProxy(targetUrl));
+          const proxyUrl = makeProxy(targetUrl);
+          const res = await fetch(proxyUrl);
           if (res.ok) {
             const text = await res.text();
+            // Trata o formato JSON envelopado do allorigins /get
+            if (proxyUrl.includes('allorigins.win/get')) {
+              const wrapped = JSON.parse(text);
+              if (wrapped && wrapped.contents) {
+                return JSON.parse(wrapped.contents);
+              }
+            }
             const trimmed = text.trim();
             if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
               return JSON.parse(trimmed);
@@ -97,8 +119,9 @@
         } catch (e) {
           lastError = e.message;
         }
+        await sleep(400);
       }
-      throw new Error(lastError || 'Todos os proxies falharam');
+      throw new Error(lastError || 'Proxies indisponíveis');
     }
 
     async function connectAndLoad() {
@@ -108,6 +131,7 @@
       }
       const username = document.getElementById('username').value.trim();
       const password = document.getElementById('password').value.trim();
+      const customProxy = document.getElementById('customProxy').value.trim();
       const status = document.getElementById('status');
 
       if (!serverUrl || !username || !password) {
@@ -132,8 +156,11 @@
           throw new Error(`Conta com status: ${data.user_info.status}`);
         }
 
-        serverConfig = { url: serverUrl, user: username, pass: password };
+        serverConfig = { url: serverUrl, user: username, pass: password, customProxy };
         status.textContent = 'Carregando categorias...';
+
+        // Pequena pausa para evitar bloqueio de limite de requisição no proxy
+        await sleep(800);
 
         const catUrl = `${serverUrl}/player_api.php?username=${encodeURIComponent(username)}&password=${encodeURIComponent(password)}&action=get_live_categories`;
         const categories = await fetchWithFallback(catUrl);
@@ -202,8 +229,11 @@
       document.getElementById('current-channel').textContent = name;
 
       const video = document.getElementById('videoPlayer');
+      const initialUrl = serverConfig.customProxy
+        ? `${serverConfig.customProxy}${encodeURIComponent(streamUrl)}`
+        : streamUrl;
 
-      const startHls = (urlToPlay, usedProxy = false) => {
+      const startHls = (urlToPlay, usedFallback = false) => {
         if (Hls.isSupported()) {
           if (window.hls) window.hls.destroy();
           const hls = new Hls({ enableWorker: true, lowLatencyMode: true });
@@ -214,8 +244,7 @@
             video.play().catch(e => console.warn('Autoplay pausado:', e));
           });
           hls.on(Hls.Events.ERROR, (event, data) => {
-            if (data.fatal && !usedProxy) {
-              // Tenta via proxy HTTPS se o navegador bloquear o stream HTTP direto
+            if (data.fatal && !usedFallback) {
               startHls(`https://corsproxy.io/?${encodeURIComponent(streamUrl)}`, true);
             }
           });
@@ -225,7 +254,7 @@
         }
       };
 
-      startHls(streamUrl, false);
+      startHls(initialUrl, false);
     }
   </script>
 </body>
