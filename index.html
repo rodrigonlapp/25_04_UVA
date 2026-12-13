@@ -12,7 +12,7 @@
     h2 { margin-top: 0; text-align: center; color: #38bdf8; }
     .field { margin-bottom: 14px; position: relative; }
     label { display: block; font-size: 13px; margin-bottom: 5px; color: #94a3b8; }
-    input { width: 100%; padding: 12px; border-radius: 8px; border: 1px solid #334155; background: #0f172a; color: #fff; font-size: 15px; }
+    input, select { width: 100%; padding: 12px; border-radius: 8px; border: 1px solid #334155; background: #0f172a; color: #fff; font-size: 15px; }
     .toggle-pass { position: absolute; right: 12px; top: 34px; background: none; border: none; color: #38bdf8; cursor: pointer; font-size: 13px; padding: 0; }
     button.primary { width: 100%; padding: 14px; border: none; border-radius: 8px; background: #22c55e; color: #052e16; font-weight: bold; font-size: 16px; cursor: pointer; margin-top: 8px; }
     button.primary:active { opacity: 0.9; }
@@ -22,7 +22,8 @@
     @media (max-width: 768px) { .layout { grid-template-columns: 1fr; } }
     video { width: 100%; background: #000; border-radius: 8px; aspect-ratio: 16/9; }
     .sidebar { background: #1e293b; border-radius: 8px; padding: 12px; max-height: 75vh; display: flex; flex-direction: column; }
-    #search { margin-bottom: 10px; }
+    #category-select { margin-bottom: 8px; font-size: 14px; padding: 10px; }
+    #search { margin-bottom: 10px; font-size: 14px; padding: 10px; }
     ul { list-style: none; padding: 0; margin: 0; overflow-y: auto; flex: 1; }
     li { padding: 10px; border-bottom: 1px solid #334155; cursor: pointer; font-size: 14px; }
     li:hover, li.active { background: #334155; color: #38bdf8; }
@@ -56,6 +57,7 @@
         <h3 id="current-channel">Selecione um canal</h3>
       </div>
       <div class="sidebar">
+        <select id="category-select" onchange="loadCategoryStreams(this.value)"></select>
         <input type="text" id="search" placeholder="Buscar canal..." oninput="filterChannels()">
         <ul id="channel-list"></ul>
       </div>
@@ -75,8 +77,8 @@
 
     async function fetchWithFallback(targetUrl) {
       const proxies = [
-        (u) => `https://corsproxy.io/?${encodeURIComponent(u)}`,
         (u) => `https://api.allorigins.win/raw?url=${encodeURIComponent(u)}`,
+        (u) => `https://corsproxy.io/?${encodeURIComponent(u)}`,
         (u) => `https://api.codetabs.com/v1/proxy?quest=${encodeURIComponent(u)}`
       ];
 
@@ -86,8 +88,9 @@
           const res = await fetch(makeProxy(targetUrl));
           if (res.ok) {
             const text = await res.text();
-            if (text && text.trim().startsWith('{')) {
-              return JSON.parse(text);
+            const trimmed = text.trim();
+            if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
+              return JSON.parse(trimmed);
             }
           }
           lastError = `Status HTTP ${res.status}`;
@@ -130,29 +133,56 @@
         }
 
         serverConfig = { url: serverUrl, user: username, pass: password };
-        status.textContent = 'Carregando canais ao vivo...';
+        status.textContent = 'Carregando categorias...';
 
-        const streamsUrl = `${serverUrl}/player_api.php?username=${encodeURIComponent(username)}&password=${encodeURIComponent(password)}&action=get_live_streams`;
-        const streams = await fetchWithFallback(streamsUrl);
+        const catUrl = `${serverUrl}/player_api.php?username=${encodeURIComponent(username)}&password=${encodeURIComponent(password)}&action=get_live_categories`;
+        const categories = await fetchWithFallback(catUrl);
 
-        allChannels = streams.map(s => ({
-          name: s.name,
-          url: `${serverUrl}/live/${username}/${password}/${s.stream_id}.m3u8`
-        }));
+        const select = document.getElementById('category-select');
+        select.innerHTML = '';
+        categories.forEach(cat => {
+          const opt = document.createElement('option');
+          opt.value = cat.category_id;
+          opt.textContent = cat.category_name;
+          select.appendChild(opt);
+        });
 
-        renderChannels(allChannels);
         document.getElementById('login-screen').style.display = 'none';
         document.getElementById('player-screen').style.display = 'block';
+
+        if (categories.length > 0) {
+          await loadCategoryStreams(categories[0].category_id);
+        }
       } catch (err) {
         status.style.color = '#ef4444';
         status.textContent = `Falha: ${err.message}`;
       }
     }
 
+    async function loadCategoryStreams(categoryId) {
+      const ul = document.getElementById('channel-list');
+      ul.innerHTML = '<li style="color:#94a3b8">Carregando canais da categoria...</li>';
+      document.getElementById('search').value = '';
+
+      const { url, user, pass } = serverConfig;
+      const streamsUrl = `${url}/player_api.php?username=${encodeURIComponent(user)}&password=${encodeURIComponent(pass)}&action=get_live_streams&category_id=${encodeURIComponent(categoryId)}`;
+
+      try {
+        const streams = await fetchWithFallback(streamsUrl);
+        allChannels = streams.map(s => ({
+          name: s.name,
+          url: `${url}/live/${user}/${pass}/${s.stream_id}.m3u8`
+        }));
+        renderChannels(allChannels);
+      } catch (err) {
+        ul.innerHTML = `<li style="color:#ef4444">Erro ao carregar categoria: ${err.message}</li>`;
+      }
+    }
+
     function renderChannels(list) {
       const ul = document.getElementById('channel-list');
       ul.innerHTML = '';
-      list.slice(0, 500).forEach(ch => {
+      list.forEach(ch => {
         const li = document.createElement('li');
         li.textContent = ch.name;
         li.onclick = () => playStream(ch.name, ch.url, li);
@@ -166,22 +196,36 @@
       renderChannels(filtered);
     }
 
-    function playStream(name, url, element) {
+    function playStream(name, streamUrl, element) {
       document.querySelectorAll('#channel-list li').forEach(el => el.classList.remove('active'));
       element.classList.add('active');
       document.getElementById('current-channel').textContent = name;
 
       const video = document.getElementById('videoPlayer');
-      if (Hls.isSupported()) {
-        if (window.hls) window.hls.destroy();
-        window.hls = new Hls();
-        window.hls.loadSource(url);
-        window.hls.attachMedia(video);
-        window.hls.on(Hls.Events.MANIFEST_PARSED, () => video.play());
-      } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
-        video.src = url;
-        video.play();
-      }
+
+      const startHls = (urlToPlay, usedProxy = false) => {
+        if (Hls.isSupported()) {
+          if (window.hls) window.hls.destroy();
+          const hls = new Hls({ enableWorker: true, lowLatencyMode: true });
+          window.hls = hls;
+          hls.loadSource(urlToPlay);
+          hls.attachMedia(video);
+          hls.on(Hls.Events.MANIFEST_PARSED, () => {
+            video.play().catch(e => console.warn('Autoplay pausado:', e));
+          });
+          hls.on(Hls.Events.ERROR, (event, data) => {
+            if (data.fatal && !usedProxy) {
+              // Tenta via proxy HTTPS se o navegador bloquear o stream HTTP direto
+              startHls(`https://corsproxy.io/?${encodeURIComponent(streamUrl)}`, true);
+            }
+          });
+        } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
+          video.src = urlToPlay;
+          video.play();
+        }
+      };
+
+      startHls(streamUrl, false);
     }
   </script>
 </body>
