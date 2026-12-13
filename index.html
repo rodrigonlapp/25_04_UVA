@@ -15,15 +15,13 @@
     input, select { width: 100%; padding: 12px; border-radius: 8px; border: 1px solid #334155; background: #0f172a; color: #fff; font-size: 15px; }
     .toggle-pass { position: absolute; right: 12px; top: 34px; background: none; border: none; color: #38bdf8; cursor: pointer; font-size: 13px; padding: 0; }
     button.primary { width: 100%; padding: 14px; border: none; border-radius: 8px; background: #22c55e; color: #052e16; font-weight: bold; font-size: 16px; cursor: pointer; margin-top: 8px; }
-    button.primary:active { opacity: 0.9; }
     #status { text-align: center; margin-top: 12px; font-size: 14px; min-height: 20px; }
     #player-screen { display: none; width: 100%; max-width: 1100px; padding: 16px; }
     .layout { display: grid; grid-template-columns: 1fr 320px; gap: 16px; }
     @media (max-width: 768px) { .layout { grid-template-columns: 1fr; } }
     video { width: 100%; background: #000; border-radius: 8px; aspect-ratio: 16/9; }
     .sidebar { background: #1e293b; border-radius: 8px; padding: 12px; max-height: 75vh; display: flex; flex-direction: column; }
-    #category-select { margin-bottom: 8px; font-size: 14px; padding: 10px; }
-    #search { margin-bottom: 10px; font-size: 14px; padding: 10px; }
+    #category-select, #search { margin-bottom: 8px; font-size: 14px; padding: 10px; }
     ul { list-style: none; padding: 0; margin: 0; overflow-y: auto; flex: 1; }
     li { padding: 10px; border-bottom: 1px solid #334155; cursor: pointer; font-size: 14px; }
     li:hover, li.active { background: #334155; color: #38bdf8; }
@@ -35,7 +33,7 @@
     <h2>Acesso IPTV</h2>
     <div class="field">
       <label>URL do Servidor</label>
-      <input type="text" id="serverUrl" value="http://brdiamond.site:80" placeholder="http://servidor:80">
+      <input type="text" id="serverUrl" value="http://brdiamond.site:80">
     </div>
     <div class="field">
       <label>Usuário</label>
@@ -48,7 +46,7 @@
     </div>
     <div class="field">
       <label>URL do seu Cloudflare Worker</label>
-      <input type="text" id="customProxy" value="https://twilight-haze-5db9.rodrigonlapp.workers.dev" placeholder="https://seu-worker.workers.dev">
+      <input type="text" id="customProxy" value="https://twilight-haze-5db9.rodrigonlapp.workers.dev">
     </div>
     <button type="button" class="primary" onclick="connectAndLoad()">Conectar</button>
     <div id="status"></div>
@@ -96,8 +94,7 @@
     }
 
     async function fetchApi(targetUrl, proxyBase) {
-      const finalUrl = wrapUrl(targetUrl, proxyBase);
-      const res = await fetch(finalUrl);
+      const res = await fetch(wrapUrl(targetUrl, proxyBase));
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       return await res.json();
     }
@@ -117,9 +114,7 @@
         return;
       }
 
-      if (proxyBase) {
-        localStorage.setItem('iptv_worker_url', proxyBase);
-      }
+      if (proxyBase) localStorage.setItem('iptv_worker_url', proxyBase);
 
       status.style.color = '#38bdf8';
       status.textContent = 'Autenticando no servidor...';
@@ -128,14 +123,8 @@
 
       try {
         const data = await fetchApi(authUrl, proxyBase);
-
-        if (!data.user_info || data.user_info.auth !== 1) {
-          throw new Error('Usuário ou senha recusados pelo painel.');
-        }
-
-        if (data.user_info.status && data.user_info.status !== 'Active') {
-          throw new Error(`Conta com status: ${data.user_info.status}`);
-        }
+        if (!data.user_info || data.user_info.auth !== 1) throw new Error('Usuário ou senha inválidos.');
+        if (data.user_info.status && data.user_info.status !== 'Active') throw new Error(`Conta: ${data.user_info.status}`);
 
         serverConfig = { url: serverUrl, user: username, pass: password, proxyBase };
         status.textContent = 'Carregando categorias...';
@@ -155,9 +144,7 @@
         document.getElementById('login-screen').style.display = 'none';
         document.getElementById('player-screen').style.display = 'block';
 
-        if (categories.length > 0) {
-          await loadCategoryStreams(categories[0].category_id);
-        }
+        if (categories.length > 0) await loadCategoryStreams(categories[0].category_id);
       } catch (err) {
         status.style.color = '#ef4444';
         status.textContent = `Falha: ${err.message}`;
@@ -180,7 +167,7 @@
         }));
         renderChannels(allChannels);
       } catch (err) {
-        ul.innerHTML = `<li style="color:#ef4444">Erro ao carregar canais: ${err.message}</li>`;
+        ul.innerHTML = `<li style="color:#ef4444">Erro: ${err.message}</li>`;
       }
     }
 
@@ -197,39 +184,45 @@
 
     function filterChannels() {
       const term = document.getElementById('search').value.toLowerCase();
-      const filtered = allChannels.filter(c => c.name.toLowerCase().includes(term));
-      renderChannels(filtered);
+      renderChannels(allChannels.filter(c => c.name.toLowerCase().includes(term)));
     }
 
     function playStream(name, streamUrl, element) {
       document.querySelectorAll('#channel-list li').forEach(el => el.classList.remove('active'));
       element.classList.add('active');
-      document.getElementById('current-channel').textContent = name;
+      const titleEl = document.getElementById('current-channel');
+      titleEl.textContent = `${name} (Carregando...)`;
 
       const video = document.getElementById('videoPlayer');
       const { proxyBase } = serverConfig;
+      const proxiedStreamUrl = wrapUrl(streamUrl, proxyBase);
 
       if (Hls.isSupported()) {
         if (window.hls) window.hls.destroy();
 
         const hls = new Hls({
           enableWorker: true,
-          lowLatencyMode: true,
-          xhrSetup: function (xhr, url) {
-            if (proxyBase && !url.startsWith(proxyBase)) {
-              xhr.open('GET', wrapUrl(url, proxyBase), true);
-            }
-          }
+          lowLatencyMode: true
         });
 
         window.hls = hls;
-        hls.loadSource(streamUrl);
+        hls.loadSource(proxiedStreamUrl);
         hls.attachMedia(video);
+
         hls.on(Hls.Events.MANIFEST_PARSED, () => {
-          video.play().catch(e => console.warn('Autoplay pausado:', e));
+          titleEl.textContent = name;
+          video.play().catch(() => {
+            titleEl.textContent = `${name} (Toque no play para iniciar)`;
+          });
+        });
+
+        hls.on(Hls.Events.ERROR, (event, data) => {
+          if (data.fatal) {
+            titleEl.textContent = `${name} - Erro no stream (${data.details})`;
+          }
         });
       } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
-        video.src = wrapUrl(streamUrl, proxyBase);
+        video.src = proxiedStreamUrl;
         video.play();
       }
     }
