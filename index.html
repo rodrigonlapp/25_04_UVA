@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Web IPTV Player</title>
   <script src="https://cdn.jsdelivr.net/npm/hls.js@latest"></script>
+  <script src="https://cdn.jsdelivr.net/npm/mpegts.js@latest/dist/mpegts.min.js"></script>
   <style>
     * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
     body { margin: 0; background: #0f172a; color: #f8fafc; display: flex; justify-content: center; align-items: center; min-height: 100vh; }
@@ -163,7 +164,7 @@
         const streams = await fetchApi(streamsUrl, proxyBase);
         allChannels = streams.map(s => ({
           name: s.name,
-          url: `${url}/live/${user}/${pass}/${s.stream_id}.m3u8`
+          id: s.stream_id
         }));
         renderChannels(allChannels);
       } catch (err) {
@@ -177,7 +178,7 @@
       list.forEach(ch => {
         const li = document.createElement('li');
         li.textContent = ch.name;
-        li.onclick = () => playStream(ch.name, ch.url, li);
+        li.onclick = () => playStream(ch.name, ch.id, li);
         ul.appendChild(li);
       });
     }
@@ -187,43 +188,65 @@
       renderChannels(allChannels.filter(c => c.name.toLowerCase().includes(term)));
     }
 
-    function playStream(name, streamUrl, element) {
+    function destroyPlayers() {
+      if (window.hls) { window.hls.destroy(); window.hls = null; }
+      if (window.tsPlayer) { window.tsPlayer.destroy(); window.tsPlayer = null; }
+    }
+
+    function playStream(name, streamId, element) {
       document.querySelectorAll('#channel-list li').forEach(el => el.classList.remove('active'));
       element.classList.add('active');
       const titleEl = document.getElementById('current-channel');
-      titleEl.textContent = `${name} (Carregando...)`;
+      titleEl.textContent = `${name} (Conectando HLS...)`;
 
       const video = document.getElementById('videoPlayer');
-      const { proxyBase } = serverConfig;
-      const proxiedStreamUrl = wrapUrl(streamUrl, proxyBase);
+      const { url, user, pass, proxyBase } = serverConfig;
+      const m3u8Url = wrapUrl(`${url}/live/${user}/${pass}/${streamId}.m3u8`, proxyBase);
+      const tsUrl = wrapUrl(`${url}/live/${user}/${pass}/${streamId}.ts`, proxyBase);
+
+      destroyPlayers();
 
       if (Hls.isSupported()) {
-        if (window.hls) window.hls.destroy();
-
-        const hls = new Hls({
-          enableWorker: true,
-          lowLatencyMode: true
-        });
-
+        const hls = new Hls({ enableWorker: true, lowLatencyMode: true });
         window.hls = hls;
-        hls.loadSource(proxiedStreamUrl);
+        hls.loadSource(m3u8Url);
         hls.attachMedia(video);
 
         hls.on(Hls.Events.MANIFEST_PARSED, () => {
           titleEl.textContent = name;
-          video.play().catch(() => {
-            titleEl.textContent = `${name} (Toque no play para iniciar)`;
-          });
+          video.play().catch(() => { titleEl.textContent = `${name} (Toque no play)`; });
         });
 
         hls.on(Hls.Events.ERROR, (event, data) => {
           if (data.fatal) {
-            titleEl.textContent = `${name} - Erro no stream (${data.details})`;
+            const code = data.response ? data.response.code : '';
+            titleEl.textContent = `${name} - HLS falhou (${code || data.details}), tentando TS...`;
+            destroyPlayers();
+            playTsFallback(name, tsUrl, video, titleEl, code);
           }
         });
-      } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
-        video.src = proxiedStreamUrl;
+      } else {
+        video.src = m3u8Url;
         video.play();
+      }
+    }
+
+    function playTsFallback(name, tsUrl, video, titleEl, prevCode) {
+      if (typeof mpegts !== 'undefined' && mpegts.getFeatureList().mseLivePlayback) {
+        const player = mpegts.createPlayer({ type: 'mpegts', isLive: true, url: tsUrl });
+        window.tsPlayer = player;
+        player.attachMediaElement(video);
+        player.load();
+        player.play().then(() => {
+          titleEl.textContent = `${name} (TS)`;
+        }).catch(() => {
+          titleEl.textContent = `${name} (Toque no play - TS)`;
+        });
+        player.on(mpegts.Events.ERROR, (errType, errDetail) => {
+          titleEl.textContent = `${name} - Bloqueado pelo servidor (HTTP ${prevCode || errDetail})`;
+        });
+      } else {
+        titleEl.textContent = `${name} - Erro HTTP ${prevCode || 'desconhecido'}`;
       }
     }
   </script>
